@@ -1136,7 +1136,15 @@ export default function (pi: ExtensionAPI) {
 			if (!identity) {
 				throw new Error("coms-net not initialised");
 			}
-			const projectFilter = (params as any).project ?? identity.project;
+			// Treat an omitted, empty, or whitespace-only project the same as
+			// "my own project". Some models serialize an omitted optional field
+			// as "" rather than truly leaving it out; plain ?? would let that
+			// empty string through and query a non-existent project (0 peers).
+			const _rawProject = (params as any).project;
+			const projectFilter =
+				typeof _rawProject === "string" && _rawProject.trim().length > 0
+					? _rawProject
+					: identity.project;
 			const includeExp = (params as any).include_explicit === true;
 			const qs = `?project=${encodeURIComponent(projectFilter)}&include_explicit=${includeExp ? "true" : "false"}`;
 			const resp = await httpFetch("GET", `/v1/agents${qs}`);
