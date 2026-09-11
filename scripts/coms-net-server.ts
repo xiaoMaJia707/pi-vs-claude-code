@@ -820,6 +820,33 @@ function handleListAgents(_req: Request, url: URL): Response {
 	return json({ agents: out });
 }
 
+// GET /v1/projects — list every project the hub currently knows about, with
+// live agent counts. Used by remote pickers (e.g. the Mac connect menu) to
+// discover running sessions spawner-agnostically (tmux or herdr both
+// register here). Explicit agents are counted but not named.
+function handleListProjects(_req: Request, _url: URL): Response {
+	const projects: Array<{
+		project: string;
+		agents: number;
+		online: number;
+		names: string[];
+	}> = [];
+	for (const [name, p] of state.projects.entries()) {
+		let total = 0;
+		let online = 0;
+		const names: string[] = [];
+		for (const e of p.agents.values()) {
+			total++;
+			if (e.status === "online") online++;
+			if (!e.explicit) names.push(e.name);
+		}
+		if (total === 0) continue; // skip empty/abandoned project buckets
+		projects.push({ project: name, agents: total, online, names });
+	}
+	projects.sort((a, b) => a.project.localeCompare(b.project));
+	return json({ projects });
+}
+
 async function handleSendMessage(req: Request): Promise<Response> {
 	let body: SendRequest;
 	try {
@@ -1259,6 +1286,11 @@ async function router(req: Request): Promise<Response> {
 	// 5. GET /v1/agents
 	if (pathname === "/v1/agents" && method === "GET") {
 		return handleListAgents(req, url);
+	}
+
+	// 5b. GET /v1/projects
+	if (pathname === "/v1/projects" && method === "GET") {
+		return handleListProjects(req, url);
 	}
 
 	// 6. POST /v1/messages
