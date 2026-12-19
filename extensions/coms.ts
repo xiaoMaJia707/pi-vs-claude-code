@@ -958,125 +958,34 @@ export default function (pi: ExtensionAPI) {
 		const registryEntries = projectFilter === "*"
 			? readAllRegistryEntriesAcrossProjects()
 			: readAllRegistryEntries(projectFilter);
-
-		interface Row {
-			name: string;
-			model: string;
-			color: string;
-			purpose: string;
-			pct: number | null;
-			pending: boolean;
-			stale: boolean;
-		}
-		const rows: Row[] = [];
 		const seenSessions = new Set<string>();
+		const seenNames = new Set<string>();
 
-		for (const [sid, card] of peerCards.entries()) {
-			if (identity && sid === identity.session_id) continue;
+		for (const [sid, card] of peerCards) {
+			if (sid === identity?.session_id) continue;
 			seenSessions.add(sid);
-			rows.push({
-				name: card.name,
-				model: card.model,
-				color: card.color,
-				purpose: card.purpose,
-				pct: card.context_used_pct,
-				pending: false,
-				stale: (card.staleCount ?? 0) >= 3,
-			});
+			seenNames.add(card.name);
 		}
-
-		// Registry-only entries that aren't yet in peerCards → pending
-		const seenNames = new Set(rows.map((r) => r.name));
 		for (const entry of registryEntries) {
-			if (identity && entry.session_id === identity.session_id) continue;
+			if (entry.session_id === identity?.session_id) continue;
 			if (!includeExplicit && entry.explicit) continue;
-			if (seenSessions.has(entry.session_id)) continue;
-			if (seenNames.has(entry.name)) continue;
-			rows.push({
-				name: entry.name,
-				model: entry.model,
-				color: entry.color,
-				purpose: entry.purpose,
-				pct: null,
-				pending: true,
-				stale: false,
-			});
+			if (seenSessions.has(entry.session_id) || seenNames.has(entry.name)) continue;
+			seenSessions.add(entry.session_id);
+			seenNames.add(entry.name);
 		}
 
-		// Border helpers — sandwich the body with single-line box-drawing rules
-		// so the widget reads as its own block above the minimal footer. The
-		// top border carries a branded ` coms ` tag so the widget reads as its
-		// own block; bottom border stays a plain rule for minimalism.
 		const safeWidth = Math.max(0, width);
-		let topBorder: string;
-		let bottomBorder: string;
-		if (safeWidth < 12) {
-			topBorder = theme.fg("dim", "━".repeat(safeWidth));
-			bottomBorder = theme.fg("dim", "━".repeat(safeWidth));
-		} else {
-			const left = theme.fg("dim", "┏━") + theme.fg("border", " coms ");
-			const leftFill = theme.fg("dim", "━");
-			const nameLen = identity ? identity.name.length : 0;
-			const rightTagVisLen = identity ? nameLen + 4 : 0;
-			const remaining = safeWidth - 9 /* "┏━ coms ━" */ - rightTagVisLen - 1 /* "┓" */;
-			if (identity && remaining >= 1) {
-				const rightTag =
-					theme.fg("dim", " ") +
-					hexFg(identity.color, identity.name) +
-					theme.fg("dim", " ━");
-				const middle = theme.fg("dim", "━".repeat(remaining));
-				const right = theme.fg("dim", "┓");
-				topBorder = left + leftFill + middle + rightTag + right;
-			} else {
-				const fallbackRemaining = Math.max(0, safeWidth - 2 /* "┏━" */ - 6 /* " coms " */ - 1 /* "┓" */);
-				const right = theme.fg("dim", "━".repeat(fallbackRemaining) + "┓");
-				topBorder = left + right;
-			}
-			bottomBorder = theme.fg("dim", "┗" + "━".repeat(safeWidth - 2) + "┛");
+		const count = seenSessions.size;
+		const left = theme.fg("dim", "┏━") + theme.fg("border", " coms ")
+			+ theme.fg("dim", "━ ") + theme.fg("muted", `${count} ${count === 1 ? "peer" : "peers"} `);
+		const right = identity
+			? theme.fg("dim", " ") + hexFg(identity.color, identity.name) + theme.fg("dim", " ━┓")
+			: theme.fg("dim", "┓");
+		const remaining = safeWidth - visibleWidth(left) - visibleWidth(right);
+		if (remaining >= 1) {
+			return [left + theme.fg("dim", "━".repeat(remaining)) + right];
 		}
-
-		if (rows.length === 0) {
-			const emptyMsg = theme.fg("muted", "no peers connected");
-			return [
-				topBorder,
-				truncateToWidth(theme.fg("dim", " ") + emptyMsg, width),
-				bottomBorder,
-			];
-		}
-
-		rows.sort((a, b) => a.name.localeCompare(b.name));
-
-		const out: string[] = [topBorder];
-
-		for (const r of rows) {
-			const pctNum = r.pct ?? 0;
-			const filled = Math.max(0, Math.min(15, Math.round((pctNum / 100) * 15)));
-			const empty = 15 - filled;
-			const pctLabel = r.pct == null ? "--%" : `${r.pct}%`;
-
-			if (r.stale) {
-				const dimRow = `✗ ${r.name.padEnd(12)} ${abbreviateModel(r.model).padEnd(14)} [${"-".repeat(15)}] ${pctLabel.padStart(4)}  —  ${r.purpose || ""}`;
-				out.push(truncateToWidth(" " + theme.fg("dim", dimRow), width));
-				continue;
-			}
-
-			const swatch = r.pending ? theme.fg("dim", "●") : hexFg(r.color, "●");
-			const namePart = theme.fg("accent", r.name.padEnd(12));
-			const modelPart = theme.fg("dim", abbreviateModel(r.model).padEnd(14));
-			const barFill = r.pending
-				? theme.fg("dim", "-".repeat(15))
-				: hexFg(r.color, "#".repeat(filled)) + theme.fg("dim", "-".repeat(empty));
-			const bar = theme.fg("warning", "[") + barFill + theme.fg("warning", "]");
-			const pctPart = " " + theme.fg("accent", pctLabel.padStart(4));
-			const sep = theme.fg("dim", "  —  ");
-			const purposePart = theme.fg("muted", r.purpose || "");
-
-			const line = " " + swatch + " " + namePart + " " + modelPart + " " + bar + pctPart + sep + purposePart;
-			out.push(truncateToWidth(line, width));
-		}
-
-		out.push(bottomBorder);
-		return out;
+		return [truncateToWidth(left + right, safeWidth)];
 	}
 
 	function installPoolWidget(ctx: ExtensionContext): void {
