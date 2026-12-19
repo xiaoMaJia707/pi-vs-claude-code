@@ -28,7 +28,7 @@
 
 import type { ExtensionAPI, ExtensionContext, Theme } from "@mariozechner/pi-coding-agent";
 import { Text } from "@mariozechner/pi-tui";
-import { truncateToWidth } from "@mariozechner/pi-tui";
+import { truncateToWidth, visibleWidth } from "@mariozechner/pi-tui";
 import { Type } from "@sinclair/typebox";
 import { applyExtensionDefaults } from "./themeMap.ts";
 import * as fs from "node:fs";
@@ -1008,104 +1008,25 @@ export default function (pi: ExtensionAPI) {
 	// ━━ Pool widget rendering ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 	function renderPool(width: number, theme: Theme): string[] {
-		interface Row {
-			name: string;
-			model: string;
-			color: string;
-			purpose: string;
-			pct: number | null;
-			pending: boolean;
-			stale: boolean;
-		}
-
-		const rows: Row[] = [];
-		for (const [sid, card] of peerCards.entries()) {
-			if (identity && sid === identity.session_id) continue;
+		let count = 0;
+		for (const [sid, card] of peerCards) {
+			if (sid === identity?.session_id) continue;
 			if (!includeExplicit && card.explicit) continue;
-			rows.push({
-				name: card.name,
-				model: card.model,
-				color: card.color,
-				purpose: card.purpose,
-				pct: typeof card.context_used_pct === "number" ? card.context_used_pct : null,
-				pending: card.status === "stale",
-				stale: card.status === "offline",
-			});
+			count++;
 		}
 
 		const safeWidth = Math.max(0, width);
-		let topBorder: string;
-		let bottomBorder: string;
-		if (safeWidth < 16) {
-			topBorder = theme.fg("dim", "━".repeat(safeWidth));
-			bottomBorder = theme.fg("dim", "━".repeat(safeWidth));
-		} else {
-			const left = theme.fg("dim", "┏━") + theme.fg("border", " coms-net ");
-			const leftFill = theme.fg("dim", "━");
-			const nameLen = identity ? identity.name.length : 0;
-			const rightTagVisLen = identity ? nameLen + 4 : 0;
-			// "┏━ coms-net ━" prefix has 13 visible cells.
-			const remaining = safeWidth - 13 - rightTagVisLen - 1; // -1 for "┓"
-			if (identity && remaining >= 1) {
-				const rightTag =
-					theme.fg("dim", " ") +
-					hexFg(identity.color, identity.name) +
-					theme.fg("dim", " ━");
-				const middle = theme.fg("dim", "━".repeat(remaining));
-				const right = theme.fg("dim", "┓");
-				topBorder = left + leftFill + middle + rightTag + right;
-			} else {
-				const fallbackRemaining = Math.max(0, safeWidth - 2 /* "┏━" */ - 10 /* " coms-net " */ - 1 /* "┓" */);
-				const right = theme.fg("dim", "━".repeat(fallbackRemaining) + "┓");
-				topBorder = left + right;
-			}
-			bottomBorder = theme.fg("dim", "┗" + "━".repeat(safeWidth - 2) + "┛");
+		const left = theme.fg("dim", "┏━") + theme.fg("border", " coms-net ")
+			+ theme.fg("dim", "━ ") + theme.fg("muted", `${count} ${count === 1 ? "peer" : "peers"} `);
+		const right = identity
+			? theme.fg("dim", " ") + hexFg(identity.color, identity.name) + theme.fg("dim", " ━┓")
+			: theme.fg("dim", "┓");
+		const remaining = safeWidth - visibleWidth(left) - visibleWidth(right);
+		if (remaining >= 1) {
+			return [left + theme.fg("dim", "━".repeat(remaining)) + right];
 		}
-
-		if (rows.length === 0) {
-			const emptyMsg = theme.fg("muted", "no peers connected");
-			return [
-				topBorder,
-				truncateToWidth(theme.fg("dim", " ") + emptyMsg, width),
-				bottomBorder,
-			];
-		}
-
-		rows.sort((a, b) => a.name.localeCompare(b.name));
-
-		const out: string[] = [topBorder];
-
-		for (const r of rows) {
-			const pctNum = r.pct ?? 0;
-			const filled = Math.max(0, Math.min(15, Math.round((pctNum / 100) * 15)));
-			const empty = 15 - filled;
-			const pctLabel = r.pct == null ? "--%" : `${r.pct}%`;
-
-			if (r.stale) {
-				const dimRow = `✗ ${r.name.padEnd(12)} ${abbreviateModel(r.model).padEnd(14)} [${"-".repeat(15)}] ${pctLabel.padStart(4)}  —  ${r.purpose || ""}`;
-				out.push(truncateToWidth(" " + theme.fg("dim", dimRow), width));
-				continue;
-			}
-
-			const swatch = r.pending ? theme.fg("dim", "●") : hexFg(r.color, "●");
-			const namePart = theme.fg("accent", r.name.padEnd(12));
-			const modelPart = theme.fg("dim", abbreviateModel(r.model).padEnd(14));
-			const barFill = r.pending
-				? theme.fg("dim", "-".repeat(15))
-				: hexFg(r.color, "#".repeat(filled)) + theme.fg("dim", "-".repeat(empty));
-			const bar = theme.fg("warning", "[") + barFill + theme.fg("warning", "]");
-			const pctPart = " " + theme.fg("accent", pctLabel.padStart(4));
-			const sep = theme.fg("dim", "  —  ");
-			const purposePart = theme.fg("muted", r.purpose || "");
-
-			const line = " " + swatch + " " + namePart + " " + modelPart + " " + bar + pctPart + sep + purposePart;
-			out.push(truncateToWidth(line, width));
-		}
-
-		out.push(bottomBorder);
-		return out;
+		return [truncateToWidth(left + right, safeWidth)];
 	}
-
 	function installPoolWidget(ctx: ExtensionContext): void {
 		if (!ctx.hasUI) return;
 		try {

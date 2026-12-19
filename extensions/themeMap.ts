@@ -24,7 +24,7 @@ export const THEME_MAP: Record<string, string> = {
 	"agent-chain":        "midnight-ocean",   // deep sequential pipeline
 	"agent-team":         "dracula",          // rich orchestration palette
 	"coms":               "catppuccin-latte", // compact local messaging, light palette
-	"coms-net":           "ocean-breeze",     // peer-to-peer messaging, cross-boundary
+	"coms-net":           "catppuccin-latte", // compact network messaging, light palette
 	"cross-agent":        "ocean-breeze",     // cross-boundary, connecting
 	"damage-control":     "gruvbox",          // grounded, earthy safety
 	"minimal":            "synthwave",        // synthwave by default now!
